@@ -1,0 +1,20 @@
+[package]
+name = "hwpulse"
+version = "0.1.0"
+edition = "2021"
+description = "Personal local hardware monitor for Windows 11 (CPU / GPU / temps / RAM / disk / net)"
+license = "MIT"
+publish = false
+
+[dependencies]
+eframe = { version = "0.31", default-features = true, features = ["default_fonts", "glow"] }
+egui = "0.31"
+sysinfo = "0.34"
+nvml-wrapper = "0.10"
+chrono = "0.4"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = 3

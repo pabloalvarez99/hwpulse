@@ -1,0 +1,5 @@
+# Prefer GNU host when MSVC link.exe is missing (WinLibs MinGW on PATH).
+# Override: cargo +stable-x86_64-pc-windows-msvc build
+[build]
+# Uncomment if you want this project to default to the GNU toolchain:
+# target = "x86_64-pc-windows-gnu"
