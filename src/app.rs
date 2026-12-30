@@ -183,13 +183,12 @@ impl eframe::App for HwPulseApp {
                                     .size(11.0),
                             );
                         } else {
-                            let util = g.util_pct.unwrap_or(0.0);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(format!("{util:.0}%"))
+                                    RichText::new(opt_f32(g.util_pct, "%"))
                                         .size(32.0)
                                         .strong()
-                                        .color(heat_color(util, ok, warn, bad)),
+                                        .color(g.util_pct.map_or(muted, |u| heat_color(u, ok, warn, bad))),
                                 );
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new(&g.name).size(11.0).color(muted));
@@ -202,7 +201,9 @@ impl eframe::App for HwPulseApp {
                                     }
                                 });
                             });
-                            bar(ui, util / 100.0, heat_color(util, ok, warn, bad));
+                            if let Some(util) = g.util_pct {
+                                bar(ui, util / 100.0, heat_color(util, ok, warn, bad));
+                            }
                             sparkline(ui, &self.engine.hist_gpu.as_ordered(), 0.0, 100.0, Color32::from_rgb(120, 220, 140));
 
                             ui.add_space(4.0);

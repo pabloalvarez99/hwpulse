@@ -1,4 +1,5 @@
 use chrono::{DateTime, Local};
+use std::time::{Duration, Instant};
 use sysinfo::{
     Components, CpuRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessesToUpdate, RefreshKind,
     System,
@@ -62,6 +63,7 @@ pub struct MetricsEngine {
     components: Components,
     nvml: Option<nvml_wrapper::Nvml>,
     last_net: Vec<(String, u64, u64)>,
+    last_net_at: Instant,
     pub hist_cpu: Ring,
     pub hist_gpu: Ring,
     pub hist_ram: Ring,
@@ -93,6 +95,17 @@ pub struct Snapshot {
     pub process_count: usize,
 }
 
+/// Bytes por segundo entre dos lecturas. El tiempo se mide: tras una pausa o con el equipo cargado
+/// pasa más de un segundo, y dividir por uno mostraba una velocidad que nunca hubo.
+fn rate(now: u64, before: u64, elapsed: Duration) -> f64 {
+    let secs = elapsed.as_secs_f64();
+    if secs > 0.0 {
+        now.saturating_sub(before) as f64 / secs
+    } else {
+        0.0
+    }
+}
+
 impl MetricsEngine {
     pub fn new() -> Self {
         let refresh = RefreshKind::nothing()
@@ -116,6 +129,7 @@ impl MetricsEngine {
             components: Components::new_with_refreshed_list(),
             nvml,
             last_net: Vec::new(),
+            last_net_at: Instant::now(),
             hist_cpu: Ring::new(HIST),
             hist_gpu: Ring::new(HIST),
             hist_ram: Ring::new(HIST),
@@ -185,6 +199,8 @@ impl MetricsEngine {
             })
             .collect();
 
+        let elapsed = self.last_net_at.elapsed();
+        self.last_net_at = Instant::now();
         let mut nets = Vec::new();
         for (name, data) in self.networks.iter() {
             let rx = data.total_received();
@@ -192,11 +208,7 @@ impl MetricsEngine {
             let (rx_bps, tx_bps) = if let Some((_, prx, ptx)) =
                 self.last_net.iter().find(|(n, _, _)| n == name)
             {
-                // UI ticks ~1s; rates are bytes per tick ≈ B/s
-                (
-                    rx.saturating_sub(*prx) as f64,
-                    tx.saturating_sub(*ptx) as f64,
-                )
+                (rate(rx, *prx, elapsed), rate(tx, *ptx, elapsed))
             } else {
                 (0.0, 0.0)
             };
@@ -281,10 +293,9 @@ impl MetricsEngine {
 
         self.hist_cpu.push(cpu_usage);
         self.hist_ram.push(ram_pct);
+        // Sin dato no hay punto: un cero se leería como GPU en reposo.
         if let Some(u) = gpu.util_pct {
             self.hist_gpu.push(u);
-        } else {
-            self.hist_gpu.push(0.0);
         }
         if let Some(t) = gpu.temp_c {
             self.hist_gpu_temp.push(t);
@@ -375,5 +386,17 @@ impl MetricsEngine {
             fan_pct,
             error: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pause_does_not_turn_into_a_burst_of_traffic() {
+        assert_eq!(rate(61_000, 1_000, Duration::from_secs(60)), 1_000.0);
+        assert_eq!(rate(2_000, 1_000, Duration::from_secs(1)), 1_000.0);
+        assert_eq!(rate(5, 9, Duration::from_secs(1)), 0.0);
     }
 }
